@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PNG / JPEG / WebP → SVG Beta 0.3.1</title>
+<script>
+(() => {
+  'use strict';
+  const key = 'svg-blackout-refresh-v1:' + location.pathname;
+  const root = document.documentElement;
+  let locked = false;
+  function apply(value) {
+    locked = value;
+    root.classList.toggle('blackout', value);
+    const panel = document.querySelector('main');
+    if (panel) panel.inert = value;
+  }
+  try {
+    let remaining = Number(sessionStorage.getItem(key));
+    if (Number.isInteger(remaining) && remaining > 0 && remaining <= 3) {
+      const nav = performance.getEntriesByType('navigation')[0];
+      const isReload = nav ? nav.type === 'reload' : performance.navigation?.type === 1;
+      if (isReload) remaining--;
+      if (remaining > 0) sessionStorage.setItem(key, String(remaining));
+      else sessionStorage.removeItem(key);
+      apply(remaining > 0);
+    }
+  } catch (_) { apply(false); }
+  document.addEventListener('DOMContentLoaded', () => apply(locked), {once:true});
+  document.addEventListener('click', e => {
+    if (locked) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    const panel = document.querySelector('main');
+    if (!panel || panel.contains(e.target)) return;
+    try { sessionStorage.setItem(key, '3'); } catch (_) { return; }
+    apply(true);
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  for (const event of ['paste','drop','dragover']) {
+    document.addEventListener(event, e => {
+      if (locked) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  }
+})();
+</script>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f8;--panel:#fff;--fg:#182132;--muted:#526175;--line:#d6dce6;--blue:#2563eb;--warn:#a04b00}@media(prefers-color-scheme:dark){:root{--bg:#141821;--panel:#202633;--fg:#edf1f7;--muted:#b8c2d1;--line:#465064;--blue:#3676ec;--warn:#ffc077}}
+*{box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:20px}main{max-width:850px;margin:auto;background:var(--panel);padding:24px;border-radius:16px}h1{font-size:clamp(20px,4vw,28px);line-height:1.35;margin:0}small,.muted{color:var(--muted)}p{overflow-wrap:anywhere}button,a.download,.filebtn{font:inherit;border:0;border-radius:8px;padding:10px 15px;background:var(--blue);color:#fff;cursor:pointer;text-decoration:none;text-align:center;display:inline-block}button.secondary{background:transparent;color:var(--fg);border:1px solid var(--line)}button:disabled{opacity:.4;cursor:default}.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.drop{border:2px dashed var(--line);border-radius:12px;text-align:center;padding:26px 12px;margin:18px 0}.drop.over{border-color:var(--blue);background:#2563eb16}.drop p{margin:0 0 12px}#file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}#file:focus-visible+.filebtn{outline:3px solid var(--fg);outline-offset:3px}.item{display:grid;grid-template-columns:100px minmax(0,1fr);gap:14px;border-top:1px solid var(--line);padding:15px 0;align-items:start}.thumb{width:100%;height:90px;object-fit:contain;background:repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0/16px 16px;border-radius:5px}.name{font-weight:650;overflow-wrap:anywhere}.meta{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.warning{color:var(--warn)}.item .toolbar{margin-top:8px}.item button,.item a{padding:6px 12px;font-size:13px}#status{min-height:1.6em;white-space:pre-line}#summary{margin:12px 0;font-weight:600}footer{border-top:1px solid var(--line);margin-top:16px;padding-top:10px;font-size:13px;color:var(--muted)}[hidden]{display:none!important}@media(max-width:450px){main{padding:16px}body{padding:10px}.item{grid-template-columns:72px minmax(0,1fr)}.thumb{height:72px}}
+
+/* Keep the blackout active before the application is painted. */
+body{min-height:100vh}
+html.blackout,html.blackout body{background:#000!important;color:#000!important;overflow:hidden;min-height:100vh}
+html.blackout main{display:none!important}
+html.blackout body::after{content:"";position:fixed;inset:0;background:#000;z-index:2147483647}
+</style></head>
+<body><main><h1>PNG / JPEG / WebP → SVG <small>Beta 0.3.1</small></h1><p class="muted">元画像を再圧縮せずSVGに埋め込みます。画像は外部へ送信されません。</p>
+<div id="drop" class="drop"><p>画像をここにドロップ（複数可）</p><input id="file" type="file" multiple accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"><label for="file" class="filebtn">画像を選択</label></div>
+<div class="toolbar"><button id="paste" class="secondary">クリップボードから貼り付け</button><button id="zip" disabled>すべてZIPで保存</button><button id="clear" class="secondary" disabled>一覧をクリア</button></div>
+<p class="muted">Ctrl + V / Command + V でも画像を追加できます。</p><div id="status" role="status" aria-live="polite"></div><div id="summary"></div><section id="items" aria-label="変換結果"></section>
+<footer>このツールはラスター画像をSVGに埋め込むもので、ベクター化ではありません。WebPを埋め込んだSVGの対応状況は閲覧・編集ソフトによって異なります。Scratch / TurboWarpでの読み込み・保存互換性は未検証です。クリップボードの画像形式はOS・ブラウザによって変換されることがあります。</footer></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), file=$('file'),drop=$('drop'),paste=$('paste'),zip=$('zip'),clear=$('clear'),status=$('status'),summary=$('summary'),items=$('items');
+const enc=new TextEncoder();const rows=[];let pending=0,epoch=0,serial=0,zipping=false;
+const fmt=n=>n>=1e6?(n/1e6).toFixed(2)+' MB':(n/1e3).toFixed(2)+' KB';
+const tell=s=>{status.textContent=s};
+function refresh(){const ok=rows.filter(r=>r.blob);summary.textContent=rows.length||pending?`変換成功 ${ok.length} 件 / 処理中 ${pending} 件 / 失敗 ${rows.length-ok.length} 件${ok.length?' ／ SVG合計 '+fmt(ok.reduce((s,r)=>s+r.blob.size,0)):''}`:'';zip.disabled=!ok.length||pending>0||zipping;clear.disabled=!rows.length&&!pending;}
+function mimeOf(a){if(a.length>=8&&[137,80,78,71,13,10,26,10].every((x,i)=>a[i]===x))return 'image/png';if(a.length>=3&&a[0]===255&&a[1]===216&&a[2]===255)return 'image/jpeg';if(a.length>=12&&String.fromCharCode(...a.slice(0,4))==='RIFF'&&String.fromCharCode(...a.slice(8,12))==='WEBP')return 'image/webp';throw Error('PNG・JPEG・WebP以外の形式です。')}
+function dataURL(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('読み込み失敗'));r.readAsDataURL(blob)})}
+function safeName(n){return (n.replace(/\.(png|jpe?g|webp)$/i,'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').trim()||'image')+'.svg'}
+function node(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function remove(r){const i=rows.indexOf(r);if(i<0)return;rows.splice(i,1);if(r.url)URL.revokeObjectURL(r.url);r.el.remove();refresh()}
+function addRow(r){const el=node('article','item'), thumb=node('img','thumb'),content=node('div'),name=node('div','name',r.name),meta=node('div','meta',r.error||`${r.format} ／ ${r.w} × ${r.h} px ／ 元画像 ${fmt(r.size)} → SVG ${r.blob?fmt(r.blob.size):''}`),bar=node('div','toolbar');r.el=el;if(r.url){thumb.src=r.url;thumb.alt='変換結果のプレビュー'}else thumb.hidden=true;content.append(name,meta);if(r.error){meta.classList.add('warning')}else{if(r.blob.size>=10000000)content.append(node('div','meta warning','警告：10MB以上。Scratchで保存できない可能性があります。'));const a=node('a','download','SVGを保存');a.href=r.url;a.download=r.out;bar.append(a);if(r.format==='WebP')content.append(node('div','meta','WebP原本を埋め込み（再圧縮なし）'));}const del=node('button','secondary','削除');del.type='button';del.onclick=()=>remove(r);bar.append(del);content.append(bar);el.append(thumb,content);items.append(el);rows.push(r)}
+async function convert(f){const mime=mimeOf(new Uint8Array(await f.slice(0,12).arrayBuffer()));const data=await dataURL(new Blob([f],{type:mime}));const img=new Image();img.src=data;await img.decode();const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h)throw Error('画像サイズを取得できません。');const svg=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><image width="${w}" height="${h}" xlink:href="${data}"/></svg>`;const blob=new Blob([svg],{type:'image/svg+xml'});return {name:f.name,out:safeName(f.name),size:f.size,w,h,format:({'image/png':'PNG','image/jpeg':'JPEG','image/webp':'WebP'})[mime],blob,url:URL.createObjectURL(blob)}}
+// Process batches sequentially to limit simultaneous decoding memory.
+let queue=Promise.resolve();function enqueue(list){const fs=Array.from(list);if(!fs.length)return;const e=epoch;pending+=fs.length;refresh();tell(`${fs.length} 件を追加しました。`);queue=queue.catch(()=>{}).then(async()=>{for(const f of fs){if(e!==epoch)break;let r;try{r=await convert(f)}catch(err){r={name:f.name,error:err.message||'変換失敗'}}if(e!==epoch){if(r.url)URL.revokeObjectURL(r.url);break}addRow(r);pending--;refresh()}if(e===epoch&&!pending)tell('変換処理が完了しました。')});return queue}
+file.addEventListener('change',()=>{enqueue(file.files);file.value=''});
+clear.onclick=()=>{epoch++;pending=0;for(const r of rows)if(r.url)URL.revokeObjectURL(r.url);rows.length=0;items.replaceChildren();tell('一覧をクリアしました。');refresh()};
+for(const t of ['dragenter','dragover'])drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')});for(const t of ['dragleave','drop'])drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')});drop.addEventListener('drop',e=>enqueue(e.dataTransfer.files));
+const clipName=type=>`clipboard_${Date.now()}_${++serial}.${type==='image/webp'?'webp':type==='image/jpeg'?'jpg':'png'}`;
+document.addEventListener('paste',e=>{const d=e.clipboardData;if(!d)return;const fs=Array.from(d.items||[]).filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(!fs.length)fs.push(...Array.from(d.files||[]).filter(f=>f.type.startsWith('image/')));if(fs.length){e.preventDefault();enqueue(fs.map(f=>new File([f],clipName(f.type),{type:f.type})))}});
+paste.onclick=async()=>{try{if(!navigator.clipboard?.read)throw Error('利用できません');const fs=[];for(const item of await navigator.clipboard.read()){const type=['image/webp','image/png','image/jpeg'].find(t=>item.types.includes(t));if(type){const b=await item.getType(type);fs.push(new File([b],clipName(type),{type}))}}if(!fs.length){tell('クリップボードに対応画像がありません。');return}enqueue(fs)}catch(e){tell('貼り付けボタンから読み込めませんでした。画像をコピーし、Ctrl + V / Command + V をお試しください。')}};
+// Standard ZIP (store method, UTF-8 filenames, CRC-32; no external library).
+const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});function crc32(a){let c=0xffffffff;for(const b of a)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function header(n){const bytes=new Uint8Array(n),v=new DataView(bytes.buffer);return {bytes,u16:(o,x)=>v.setUint16(o,x,true),u32:(o,x)=>v.setUint32(o,x,true)}}
+async function makeZip(rs){if(rs.length>65535)throw Error('ZIPのファイル数上限を超えています。');let offset=0,centralSize=0;const parts=[],central=[],used=new Set(),now=new Date(),time=(now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1),date=((Math.max(1980,now.getFullYear())-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();for(const r of rs){let name=r.out,i=2;while(used.has(name.toLowerCase()))name=r.out.slice(0,-4)+` (${i++}).svg`;used.add(name.toLowerCase());const nb=enc.encode(name),size=r.blob.size;if(nb.length>65535||size>0xffffffff||offset+30+nb.length+size>0xffffffff)throw Error('通常ZIPの容量上限を超えています。個別保存してください。');const crc=crc32(new Uint8Array(await r.blob.arrayBuffer()));const l=header(30);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(10,time);l.u16(12,date);l.u32(14,crc);l.u32(18,size);l.u32(22,size);l.u16(26,nb.length);parts.push(l.bytes,nb,r.blob);const c=header(46);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(12,time);c.u16(14,date);c.u32(16,crc);c.u32(20,size);c.u32(24,size);c.u16(28,nb.length);c.u32(42,offset);central.push(c.bytes,nb);centralSize+=46+nb.length;offset+=30+nb.length+size;}if(offset+centralSize+22>0xffffffff)throw Error('通常ZIPの容量上限を超えています。');const end=header(22);end.u32(0,0x06054b50);end.u16(8,rs.length);end.u16(10,rs.length);end.u32(12,centralSize);end.u32(16,offset);return new Blob([...parts,...central,end.bytes],{type:'application/zip'})}
+zip.onclick=async()=>{const rs=rows.filter(r=>r.blob);if(!rs.length||zipping)return;zipping=true;refresh();tell('ZIPを作成中…');try{const b=await makeZip(rs),u=URL.createObjectURL(b),a=node('a');a.href=u;a.download='converted_svg.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);tell(`${rs.length} 件のZIP保存を開始しました（${fmt(b.size)}）。`)}catch(e){tell('ZIP作成失敗: '+e.message)}finally{zipping=false;refresh()}};refresh();
+</script></body></html>
